@@ -112,6 +112,22 @@ input,button,select{font:inherit;color:inherit}
 .status.error{background:rgba(239,68,68,.12);color:var(--red);border:1px solid rgba(239,68,68,.2)}
 .status.success{background:rgba(34,197,94,.12);color:var(--green);border:1px solid rgba(34,197,94,.2)}
 
+/* ── Loader Animation ─────────────────────────────── */
+.loader-area{display:none;text-align:center;padding:32px 0;margin-bottom:16px;animation:slideUp .3s ease}
+.loader-area.show{display:block}
+.spinner{width:48px;height:48px;border:3px solid var(--surface2);border-top-color:var(--accent);
+  border-radius:50%;animation:spin 0.8s linear infinite;margin:0 auto 16px}
+@keyframes spin{to{transform:rotate(360deg)}}
+.loader-area .loader-msg{font-size:14px;color:var(--text);margin-bottom:6px;
+  animation:fadeSwitch 0.4s ease}
+.loader-area .loader-sub{font-size:12px;color:var(--text2)}
+.loader-area .loader-timer{font-size:11px;color:var(--text2);margin-top:10px;
+  font-variant-numeric:tabular-nums}
+@keyframes fadeSwitch{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.loader-area .loader-dots{display:inline-block}
+.loader-area .loader-dots::after{content:'';animation:dots 1.5s steps(4,end) infinite}
+@keyframes dots{0%{content:''}25%{content:'.'}50%{content:'..'}75%{content:'...'}}
+
 /* ── Footer ───────────────────────────────────────── */
 .footer{margin-top:40px;text-align:center;font-size:12px;color:var(--text2)}
 .footer a{color:var(--accent2)}
@@ -144,6 +160,14 @@ input,button,select{font:inherit;color:inherit}
 
   <!-- Status -->
   <div class="status" id="status"></div>
+
+  <!-- Loader -->
+  <div class="loader-area" id="loaderArea">
+    <div class="spinner"></div>
+    <div class="loader-msg" id="loaderMsg">Waking up the server<span class="loader-dots"></span></div>
+    <div class="loader-sub" id="loaderSub">Free servers sleep after 15 min of inactivity</div>
+    <div class="loader-timer" id="loaderTimer"></div>
+  </div>
 
   <!-- Video Preview -->
   <div class="preview" id="preview">
@@ -210,7 +234,7 @@ input,button,select{font:inherit;color:inherit}
 
   <!-- Footer -->
   <div class="footer">
-    <p>Open-source on <a href="https://github.com/YOUR_USERNAME/ytgrab" target="_blank">GitHub</a></p>
+    <p>Open-source on <a href="https://github.com/IbraBG/ytgrab" target="_blank">GitHub</a></p>
     <p style="margin-top:4px">Built for video editors 🎬</p>
   </div>
 </div>
@@ -233,6 +257,49 @@ const WS_BASE = API_BASE.replace('http', 'ws');
 
 let videoData = null;
 let deferredPrompt = null;
+let loaderInterval = null;
+let loaderTimerInterval = null;
+
+const LOADER_MESSAGES = [
+  ['Waking up the server', 'Free servers sleep after 15 min of inactivity'],
+  ['Connecting to YouTube', 'Bypassing bot protection...'],
+  ['Almost there', 'Fetching video metadata...'],
+  ['Extracting video info', 'Getting available qualities...'],
+  ['Hang tight', 'This can take up to 30s on first load'],
+];
+
+function showLoader() {
+  const area = document.getElementById('loaderArea');
+  const msg = document.getElementById('loaderMsg');
+  const sub = document.getElementById('loaderSub');
+  const timer = document.getElementById('loaderTimer');
+  area.classList.add('show');
+
+  let msgIndex = 0;
+  let seconds = 0;
+  msg.innerHTML = LOADER_MESSAGES[0][0] + '<span class="loader-dots"></span>';
+  sub.textContent = LOADER_MESSAGES[0][1];
+
+  loaderInterval = setInterval(() => {
+    msgIndex = Math.min(msgIndex + 1, LOADER_MESSAGES.length - 1);
+    msg.innerHTML = LOADER_MESSAGES[msgIndex][0] + '<span class="loader-dots"></span>';
+    sub.textContent = LOADER_MESSAGES[msgIndex][1];
+    msg.style.animation = 'none';
+    msg.offsetHeight;
+    msg.style.animation = 'fadeSwitch 0.4s ease';
+  }, 5000);
+
+  loaderTimerInterval = setInterval(() => {
+    seconds++;
+    timer.textContent = seconds + 's elapsed';
+  }, 1000);
+}
+
+function hideLoader() {
+  document.getElementById('loaderArea').classList.remove('show');
+  if (loaderInterval) { clearInterval(loaderInterval); loaderInterval = null; }
+  if (loaderTimerInterval) { clearInterval(loaderTimerInterval); loaderTimerInterval = null; }
+}
 
 // ── Fetch Video Info ───────────────────────────────
 async function fetchInfo() {
@@ -243,11 +310,14 @@ async function fetchInfo() {
   btn.disabled = true;
   btn.textContent = '...';
   hideAll();
-  showStatus('Fetching video info...', '');
+  hideStatus();
+  showLoader();
 
   try {
     const res = await fetch(`${API_BASE}/api/info?url=${encodeURIComponent(url)}`);
     const data = await res.json();
+
+    hideLoader();
 
     if (data.error) {
       showStatus(data.error, 'error');
@@ -255,7 +325,6 @@ async function fetchInfo() {
     }
 
     videoData = data;
-    hideStatus();
 
     // Show preview
     document.getElementById('thumb').src = data.thumbnail || '';
@@ -280,6 +349,7 @@ async function fetchInfo() {
     document.getElementById('filenameInput').placeholder = data.title.substring(0, 50);
 
   } catch (e) {
+    hideLoader();
     showStatus('Cannot reach the server. Is the backend running?', 'error');
   } finally {
     btn.disabled = false;
@@ -387,8 +457,9 @@ function showStatus(msg, type) {
 }
 function hideStatus() { document.getElementById('status').className = 'status'; }
 function hideAll() {
-  ['preview', 'options', 'downloadBtn', 'progressArea'].forEach(id =>
+  ['preview', 'options', 'downloadBtn', 'progressArea', 'loaderArea'].forEach(id =>
     document.getElementById(id).classList.remove('show'));
+  hideLoader();
   hideStatus();
 }
 
