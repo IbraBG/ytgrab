@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>YTGrab — YouTube Downloader</title>
+<meta name="description" content="Download YouTube videos in high quality. Free, open-source, no ads.">
+<meta name="theme-color" content="#0a0a0f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="favicon-16.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<style>
+/* ── Reset & Base ─────────────────────────────────── */
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#0a0a0f;--surface:#14141f;--surface2:#1e1e2e;
+  --border:#2a2a3e;--text:#e8e8f0;--text2:#8888a0;
+  --accent:#7c3aed;--accent2:#a855f7;
+  --red:#ef4444;--green:#22c55e;
+  --radius:16px;--radius-sm:10px;
+}
+html{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;
+  background:var(--bg);color:var(--text);-webkit-text-size-adjust:100%}
+body{min-height:100dvh;display:flex;flex-direction:column;align-items:center;
+  padding:env(safe-area-inset-top) 16px 100px}
+a{color:var(--accent2);text-decoration:none}
+input,button,select{font:inherit;color:inherit}
+
+/* ── App Shell ────────────────────────────────────── */
+.app{width:100%;max-width:520px;margin-top:clamp(24px,6vh,60px)}
+.logo{text-align:center;margin-bottom:32px}
+.logo h1{font-size:28px;font-weight:800;letter-spacing:-0.5px}
+.logo h1 span{background:linear-gradient(135deg,var(--accent),var(--accent2));
+  -webkit-background-clip:text;-webkit-text-fill-color:transparent}
+.logo p{color:var(--text2);font-size:14px;margin-top:4px}
+
+/* ── Input Area ───────────────────────────────────── */
+.input-group{display:flex;gap:8px;margin-bottom:16px}
+.input-group input{flex:1;background:var(--surface);border:1.5px solid var(--border);
+  border-radius:var(--radius-sm);padding:14px 16px;font-size:16px;outline:none;
+  transition:border-color .2s}
+.input-group input:focus{border-color:var(--accent)}
+.input-group input::placeholder{color:var(--text2)}
+.btn-fetch{background:var(--accent);border:none;border-radius:var(--radius-sm);
+  padding:14px 20px;font-weight:700;cursor:pointer;white-space:nowrap;
+  transition:transform .1s,opacity .2s}
+.btn-fetch:active{transform:scale(0.96)}
+.btn-fetch:disabled{opacity:0.5;cursor:not-allowed}
+
+/* ── Video Preview Card ───────────────────────────── */
+.preview{background:var(--surface);border:1.5px solid var(--border);
+  border-radius:var(--radius);overflow:hidden;margin-bottom:16px;
+  display:none;animation:slideUp .3s ease}
+@keyframes slideUp{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+.preview.show{display:block}
+.preview .thumb{width:100%;aspect-ratio:16/9;object-fit:cover;display:block}
+.preview .info{padding:16px}
+.preview .info h3{font-size:15px;font-weight:600;line-height:1.4;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.preview .meta{display:flex;gap:12px;margin-top:6px;font-size:13px;color:var(--text2)}
+
+/* ── Options ──────────────────────────────────────── */
+.options{background:var(--surface);border:1.5px solid var(--border);
+  border-radius:var(--radius);padding:20px;margin-bottom:16px;
+  display:none;animation:slideUp .3s ease}
+.options.show{display:block}
+.opt-row{display:flex;gap:12px;margin-bottom:14px;align-items:center}
+.opt-row:last-child{margin-bottom:0}
+.opt-label{font-size:13px;color:var(--text2);min-width:72px;flex-shrink:0}
+.opt-row select,.opt-row input[type=text]{flex:1;background:var(--surface2);
+  border:1.5px solid var(--border);border-radius:8px;padding:10px 12px;font-size:14px;outline:none}
+.opt-row select:focus,.opt-row input[type=text]:focus{border-color:var(--accent)}
+.opt-row input[type=text]::placeholder{color:var(--text2)}
+
+.toggle{display:flex;align-items:center;gap:10px;cursor:pointer;font-size:14px}
+.toggle input{display:none}
+.toggle .track{width:44px;height:24px;background:var(--border);border-radius:12px;
+  position:relative;transition:background .2s}
+.toggle input:checked+.track{background:var(--accent)}
+.toggle .track::after{content:'';position:absolute;top:2px;left:2px;width:20px;height:20px;
+  background:#fff;border-radius:50%;transition:transform .2s}
+.toggle input:checked+.track::after{transform:translateX(20px)}
+
+.time-inputs{display:flex;gap:8px;flex:1}
+.time-inputs input{width:50%;background:var(--surface2);border:1.5px solid var(--border);
+  border-radius:8px;padding:10px 12px;font-size:14px;outline:none;text-align:center}
+
+/* ── Download Button ──────────────────────────────── */
+.btn-download{width:100%;padding:16px;border:none;border-radius:var(--radius-sm);
+  font-size:16px;font-weight:700;cursor:pointer;display:none;
+  background:linear-gradient(135deg,var(--accent),var(--accent2));
+  transition:transform .1s,opacity .2s;animation:slideUp .3s ease}
+.btn-download.show{display:block}
+.btn-download:active{transform:scale(0.98)}
+.btn-download:disabled{opacity:0.6;cursor:not-allowed}
+
+/* ── Progress ─────────────────────────────────────── */
+.progress-area{display:none;margin-bottom:16px;animation:slideUp .3s ease}
+.progress-area.show{display:block}
+.progress-bar-bg{height:6px;background:var(--surface2);border-radius:3px;overflow:hidden;margin-bottom:10px}
+.progress-bar{height:100%;width:0%;background:linear-gradient(90deg,var(--accent),var(--accent2));
+  border-radius:3px;transition:width .3s}
+.progress-text{display:flex;justify-content:space-between;font-size:13px;color:var(--text2)}
+
+/* ── Status Messages ──────────────────────────────── */
+.status{text-align:center;padding:12px;border-radius:var(--radius-sm);
+  font-size:14px;margin-bottom:16px;display:none;animation:slideUp .3s ease}
+.status.show{display:block}
+.status.error{background:rgba(239,68,68,.12);color:var(--red);border:1px solid rgba(239,68,68,.2)}
+.status.success{background:rgba(34,197,94,.12);color:var(--green);border:1px solid rgba(34,197,94,.2)}
+
+/* ── Footer ───────────────────────────────────────── */
+.footer{margin-top:40px;text-align:center;font-size:12px;color:var(--text2)}
+.footer a{color:var(--accent2)}
+
+/* ── PWA Install Banner ───────────────────────────── */
+.install-banner{display:none;position:fixed;bottom:0;left:0;right:0;
+  background:var(--surface);border-top:1px solid var(--border);
+  padding:16px;text-align:center;z-index:100;animation:slideUp .3s ease}
+.install-banner.show{display:block}
+.install-banner button{background:var(--accent);border:none;padding:10px 24px;
+  border-radius:8px;font-weight:600;cursor:pointer;margin-left:12px}
+.install-banner .close{background:transparent;color:var(--text2);font-size:12px;
+  margin-left:8px}
+</style>
+</head>
+<body>
+
+<div class="app">
+  <!-- Logo -->
+  <div class="logo">
+    <h1><span>YTGrab</span></h1>
+    <p>Download YouTube videos — free & open-source</p>
+  </div>
+
+  <!-- URL Input -->
+  <div class="input-group">
+    <input type="url" id="urlInput" placeholder="Paste YouTube link here..." autocomplete="off" enterkeyhint="go">
+    <button class="btn-fetch" id="fetchBtn" onclick="fetchInfo()">Go</button>
+  </div>
+
+  <!-- Status -->
+  <div class="status" id="status"></div>
+
+  <!-- Video Preview -->
+  <div class="preview" id="preview">
+    <img class="thumb" id="thumb" alt="">
+    <div class="info">
+      <h3 id="videoTitle"></h3>
+      <div class="meta">
+        <span id="videoChannel"></span>
+        <span id="videoDuration"></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Options -->
+  <div class="options" id="options">
+    <div class="opt-row">
+      <span class="opt-label">Quality</span>
+      <select id="qualitySelect">
+        <option value="best">Best available</option>
+      </select>
+    </div>
+    <div class="opt-row">
+      <span class="opt-label">Format</span>
+      <select id="formatSelect">
+        <option value="mp4">MP4 (video)</option>
+        <option value="webm">WebM (video)</option>
+        <option value="mp3">MP3 (audio only)</option>
+      </select>
+    </div>
+    <div class="opt-row">
+      <span class="opt-label">Rename</span>
+      <input type="text" id="filenameInput" placeholder="Custom filename (optional)">
+    </div>
+    <div class="opt-row">
+      <span class="opt-label">Trim</span>
+      <div class="time-inputs">
+        <input type="text" id="startTime" placeholder="Start 0:00">
+        <input type="text" id="endTime" placeholder="End 3:45">
+      </div>
+    </div>
+    <div class="opt-row">
+      <span class="opt-label"></span>
+      <label class="toggle">
+        <input type="checkbox" id="noAudio">
+        <span class="track"></span>
+        No audio (mute)
+      </label>
+    </div>
+  </div>
+
+  <!-- Download Button -->
+  <button class="btn-download" id="downloadBtn" onclick="startDownload()">
+    ⬇ Download
+  </button>
+
+  <!-- Progress -->
+  <div class="progress-area" id="progressArea">
+    <div class="progress-bar-bg"><div class="progress-bar" id="progressBar"></div></div>
+    <div class="progress-text">
+      <span id="progressPercent">0%</span>
+      <span id="progressInfo">—</span>
+    </div>
+  </div>
+
+  <!-- Footer -->
+  <div class="footer">
+    <p>Open-source on <a href="https://github.com/YOUR_USERNAME/ytgrab" target="_blank">GitHub</a></p>
+    <p style="margin-top:4px">Built for video editors 🎬</p>
+  </div>
+</div>
+
+<!-- PWA Install Banner -->
+<div class="install-banner" id="installBanner">
+  📱 Install YTGrab as an app
+  <button onclick="installPWA()">Install</button>
+  <button class="close" onclick="dismissInstall()">Not now</button>
+</div>
+
+<script>
+// ── Config ─────────────────────────────────────────
+// Change this to your backend URL after deploying
+const API_BASE = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
+  ? 'http://localhost:8000'
+  : (window.YTGRAB_API || 'https://ytgrab-api.up.railway.app');
+
+const WS_BASE = API_BASE.replace('http', 'ws');
+
+let videoData = null;
+let deferredPrompt = null;
+
+// ── Fetch Video Info ───────────────────────────────
+async function fetchInfo() {
+  const url = document.getElementById('urlInput').value.trim();
+  if (!url) return;
+
+  const btn = document.getElementById('fetchBtn');
+  btn.disabled = true;
+  btn.textContent = '...';
+  hideAll();
+  showStatus('Fetching video info...', '');
+
+  try {
+    const res = await fetch(`${API_BASE}/api/info?url=${encodeURIComponent(url)}`);
+    const data = await res.json();
+
+    if (data.error) {
+      showStatus(data.error, 'error');
+      return;
+    }
+
+    videoData = data;
+    hideStatus();
+
+    // Show preview
+    document.getElementById('thumb').src = data.thumbnail || '';
+    document.getElementById('videoTitle').textContent = data.title;
+    document.getElementById('videoChannel').textContent = data.channel || '';
+    document.getElementById('videoDuration').textContent = formatDuration(data.duration);
+    document.getElementById('preview').classList.add('show');
+
+    // Populate quality options
+    const sel = document.getElementById('qualitySelect');
+    sel.innerHTML = '<option value="best">Best available</option>';
+    (data.formats || []).forEach(h => {
+      const label = h >= 2160 ? `${h}p (4K)` : h >= 1440 ? `${h}p (2K)` : `${h}p`;
+      sel.innerHTML += `<option value="${h}">${label}</option>`;
+    });
+
+    // Show options + download btn
+    document.getElementById('options').classList.add('show');
+    document.getElementById('downloadBtn').classList.add('show');
+
+    // Pre-fill filename
+    document.getElementById('filenameInput').placeholder = data.title.substring(0, 50);
+
+  } catch (e) {
+    showStatus('Cannot reach the server. Is the backend running?', 'error');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Go';
+  }
+}
+
+// ── Start Download via WebSocket ───────────────────
+function startDownload() {
+  const url = document.getElementById('urlInput').value.trim();
+  if (!url) return;
+
+  const btn = document.getElementById('downloadBtn');
+  btn.disabled = true;
+  btn.textContent = 'Downloading...';
+
+  document.getElementById('progressArea').classList.add('show');
+  document.getElementById('progressBar').style.width = '0%';
+  document.getElementById('progressPercent').textContent = '0%';
+  document.getElementById('progressInfo').textContent = 'Starting...';
+
+  const ws = new WebSocket(`${WS_BASE}/ws/download`);
+
+  ws.onopen = () => {
+    ws.send(JSON.stringify({
+      url,
+      quality: document.getElementById('qualitySelect').value,
+      format: document.getElementById('formatSelect').value,
+      audio_only: document.getElementById('formatSelect').value === 'mp3',
+      no_audio: document.getElementById('noAudio').checked,
+      filename: document.getElementById('filenameInput').value,
+      start_time: document.getElementById('startTime').value,
+      end_time: document.getElementById('endTime').value,
+    }));
+  };
+
+  ws.onmessage = (e) => {
+    const msg = JSON.parse(e.data);
+
+    switch (msg.type) {
+      case 'progress':
+        const pct = Math.round(msg.percent || 0);
+        document.getElementById('progressBar').style.width = pct + '%';
+        document.getElementById('progressPercent').textContent = pct + '%';
+        if (msg.speed) {
+          document.getElementById('progressInfo').textContent =
+            `${msg.size || ''} · ${msg.speed} · ETA ${msg.eta}`;
+        }
+        break;
+
+      case 'status':
+        document.getElementById('progressInfo').textContent = msg.message;
+        break;
+
+      case 'done':
+        document.getElementById('progressBar').style.width = '100%';
+        document.getElementById('progressPercent').textContent = '100%';
+        document.getElementById('progressInfo').textContent = `${formatBytes(msg.size)} — Ready!`;
+
+        // Trigger download
+        const a = document.createElement('a');
+        a.href = `${API_BASE}${msg.download_url}`;
+        a.download = msg.filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+
+        showStatus(`✅ Downloaded: ${msg.filename}`, 'success');
+        btn.disabled = false;
+        btn.textContent = '⬇ Download';
+        break;
+
+      case 'error':
+        showStatus(`❌ ${msg.message}`, 'error');
+        btn.disabled = false;
+        btn.textContent = '⬇ Download';
+        break;
+    }
+  };
+
+  ws.onerror = () => {
+    showStatus('Connection lost. Try again.', 'error');
+    btn.disabled = false;
+    btn.textContent = '⬇ Download';
+  };
+}
+
+// ── Helpers ────────────────────────────────────────
+function formatDuration(s) {
+  if (!s) return '';
+  const m = Math.floor(s / 60), sec = s % 60;
+  return `${m}:${String(sec).padStart(2, '0')}`;
+}
+
+function formatBytes(b) {
+  if (!b) return '';
+  if (b < 1024 * 1024) return (b / 1024).toFixed(1) + ' KB';
+  return (b / (1024 * 1024)).toFixed(1) + ' MB';
+}
+
+function showStatus(msg, type) {
+  const el = document.getElementById('status');
+  el.textContent = msg;
+  el.className = 'status show' + (type ? ' ' + type : '');
+}
+function hideStatus() { document.getElementById('status').className = 'status'; }
+function hideAll() {
+  ['preview', 'options', 'downloadBtn', 'progressArea'].forEach(id =>
+    document.getElementById(id).classList.remove('show'));
+  hideStatus();
+}
+
+// ── Enter key ──────────────────────────────────────
+document.getElementById('urlInput').addEventListener('keydown', e => {
+  if (e.key === 'Enter') fetchInfo();
+});
+
+// ── PWA Install ────────────────────────────────────
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  deferredPrompt = e;
+  if (!localStorage.getItem('ytgrab_install_dismissed')) {
+    document.getElementById('installBanner').classList.add('show');
+  }
+});
+
+function installPWA() {
+  if (!deferredPrompt) return;
+  deferredPrompt.prompt();
+  deferredPrompt.userChoice.then(() => {
+    deferredPrompt = null;
+    document.getElementById('installBanner').classList.remove('show');
+  });
+}
+
+function dismissInstall() {
+  document.getElementById('installBanner').classList.remove('show');
+  localStorage.setItem('ytgrab_install_dismissed', '1');
+}
+
+// ── Service Worker Registration ────────────────────
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+</script>
+</body>
+</html>
