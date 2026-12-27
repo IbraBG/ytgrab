@@ -357,32 +357,78 @@ async function fetchInfo() {
   }
 }
 
-// ── Start Download via WebSocket ───────────────────
-function startDownload() {
+// ── Start Download ────────────────────────────────
+async function startDownload() {
   const url = document.getElementById('urlInput').value.trim();
   if (!url) return;
 
   const btn = document.getElementById('downloadBtn');
-  btn.disabled = true;
-  btn.textContent = 'Downloading...';
+  const quality = document.getElementById('qualitySelect').value;
+  const fmt = document.getElementById('formatSelect').value;
+  const audioOnly = fmt === 'mp3';
+  const noAudio = document.getElementById('noAudio').checked;
+  const startTime = document.getElementById('startTime').value.trim();
+  const endTime = document.getElementById('endTime').value.trim();
+  const customName = document.getElementById('filenameInput').value.trim();
+  const needsTrim = startTime || endTime;
+  const needsServerMerge = noAudio || needsTrim;
 
+  btn.disabled = true;
+  btn.textContent = 'Preparing...';
+
+  // Try direct download first (no server bandwidth needed)
+  if (!needsServerMerge) {
+    try {
+      showLoader();
+      document.getElementById('loaderMsg').innerHTML = 'Getting download link<span class="loader-dots"></span>';
+      document.getElementById('loaderSub').textContent = 'Extracting direct URL from YouTube...';
+
+      const params = new URLSearchParams({url, quality, format: fmt, audio_only: audioOnly});
+      const res = await fetch(`${API_BASE}/api/direct?${params}`);
+      const data = await res.json();
+
+      hideLoader();
+
+      if (data.mode === 'direct') {
+        // Direct download from YouTube CDN — fast!
+        const fname = customName ? customName + '.' + (audioOnly ? 'mp3' : fmt) : data.filename;
+        const a = document.createElement('a');
+        a.href = data.url;
+        a.download = fname;
+        a.target = '_blank';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+
+        showStatus(`✅ Download started: ${fname}`, 'success');
+        btn.disabled = false;
+        btn.textContent = '⬇ Download';
+        return;
+      }
+      // mode === 'merge_needed' — fall through to server download
+    } catch(e) {
+      hideLoader();
+      // Fall through to server download
+    }
+  }
+
+  // Server-side download (for merge, trim, or mute)
+  btn.textContent = 'Downloading...';
   document.getElementById('progressArea').classList.add('show');
   document.getElementById('progressBar').style.width = '0%';
   document.getElementById('progressPercent').textContent = '0%';
-  document.getElementById('progressInfo').textContent = 'Starting...';
+  document.getElementById('progressInfo').textContent = 'Starting server-side download...';
 
   const ws = new WebSocket(`${WS_BASE}/ws/download`);
 
   ws.onopen = () => {
     ws.send(JSON.stringify({
-      url,
-      quality: document.getElementById('qualitySelect').value,
-      format: document.getElementById('formatSelect').value,
-      audio_only: document.getElementById('formatSelect').value === 'mp3',
-      no_audio: document.getElementById('noAudio').checked,
-      filename: document.getElementById('filenameInput').value,
-      start_time: document.getElementById('startTime').value,
-      end_time: document.getElementById('endTime').value,
+      url, quality, format: fmt,
+      audio_only: audioOnly,
+      no_audio: noAudio,
+      filename: customName,
+      start_time: startTime,
+      end_time: endTime,
     }));
   };
 
@@ -409,7 +455,6 @@ function startDownload() {
         document.getElementById('progressPercent').textContent = '100%';
         document.getElementById('progressInfo').textContent = `${formatBytes(msg.size)} — Ready!`;
 
-        // Trigger download
         const a = document.createElement('a');
         a.href = `${API_BASE}${msg.download_url}`;
         a.download = msg.filename;

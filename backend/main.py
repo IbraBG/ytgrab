@@ -96,6 +96,76 @@ async def get_video_info(url: str = Query(..., description="YouTube URL")):
     }
 
 
+@app.get("/api/direct")
+async def get_direct_url(
+    url: str = Query(...),
+    quality: str = Query("best"),
+    format: str = Query("mp4"),
+    audio_only: bool = Query(False),
+):
+    """
+    Return direct YouTube CDN download URLs.
+    The browser downloads directly from Google — no server bandwidth used.
+    For video+audio (best quality), returns separate streams that need merging.
+    For 720p and below, returns a single progressive stream when available.
+    """
+    cmd = ["yt-dlp", "--no-warnings", "-g", "--print", "filename"]
+
+    if audio_only or format == "mp3":
+        cmd += ["-f", "ba/b"]
+    else:
+        if quality == "best":
+            # Try progressive (single file, v+a) first, fallback to best separate
+            cmd += ["-f", "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/best"]
+        else:
+            h = int(quality)
+            if h <= 720:
+                # Progressive streams exist up to 720p
+                cmd += ["-f", f"best[height<={h}][ext=mp4]/bv*[height<={h}][ext=mp4]+ba[ext=m4a]/b[height<={h}]"]
+            else:
+                cmd += ["-f", f"bv*[height<={h}][ext=mp4]+ba[ext=m4a]/b[height<={h}][ext=mp4]"]
+
+    cmd += [url]
+
+    proc = await asyncio.create_subprocess_exec(
+        *cmd,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    stdout, stderr = await proc.communicate()
+
+    if proc.returncode != 0:
+        return JSONResponse(
+            status_code=400,
+            content={"error": stderr.decode().strip() or "Failed to get download URL"},
+        )
+
+    lines = stdout.decode().strip().split("\n")
+    # yt-dlp -g prints URLs (1 or 2), then --print filename prints the filename
+    urls = [l for l in lines if l.startswith("http")]
+    filename = lines[-1] if not lines[-1].startswith("http") else "video.mp4"
+
+    if len(urls) == 1:
+        # Single progressive stream — browser can download directly
+        return {
+            "mode": "direct",
+            "url": urls[0],
+            "filename": filename,
+        }
+    elif len(urls) >= 2:
+        # Separate video + audio — need server-side merge for best quality
+        # Fall back to server download via WebSocket
+        return {
+            "mode": "merge_needed",
+            "video_url": urls[0],
+            "audio_url": urls[1],
+            "filename": filename,
+            "message": "Best quality requires merging video + audio on the server",
+        }
+
+    return JSONResponse(status_code=400, content={"error": "No download URL found"})
+
+
 @app.websocket("/ws/download")
 async def websocket_download(ws: WebSocket):
     """
